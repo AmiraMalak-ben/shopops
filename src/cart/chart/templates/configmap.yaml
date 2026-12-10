@@ -14,6 +14,8 @@ data:
   RETAIL_CART_PERSISTENCE_DYNAMODB_ENDPOINT: http://{{ include "carts.dynamodb.fullname" . }}:{{ .Values.dynamodb.service.port }}
   {{- else }}
   RETAIL_CART_PERSISTENCE_DYNAMODB_CREATE_TABLE: "{{ .Values.app.persistence.dynamodb.createTable }}"
+  AWS_REGION: {{ .Values.app.persistence.dynamodb.region | default "us-east-1" }}
+  AWS_DEFAULT_REGION: {{ .Values.app.persistence.dynamodb.region | default "us-east-1" }}
   {{- end }}
   {{- end }}
 {{- end }}

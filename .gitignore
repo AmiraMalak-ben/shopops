@@ -1,6 +1,9 @@
 .DS_Store
 *.tfvars
+!terraform/sandbox.tfvars
+!terraform/eks.tfvars
 .terraform
+terraform/.build
 *.tfstate*
 *.lock.hcl
 *.log
@@ -23,6 +26,8 @@ Chart.lock
 .nx/workspace-data
 
 screenshots
+!docs/screenshots
+!docs/screenshots/**
 
 .env
 .direnv
