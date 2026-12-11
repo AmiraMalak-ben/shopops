@@ -7,7 +7,6 @@ pipeline {
         AWS_REGION  = 'us-east-1'
         CLUSTER     = 'eks-shopops'
         ECR_REPO    = 'retail-ui'
-        KUBECONFIG  = '/var/lib/jenkins/.kube/config'
     }
 
     stages {
@@ -69,18 +68,18 @@ pipeline {
             }
         }
 
-        stage('Deploy to Kubernetes') {
+                stage('Deploy to Kubernetes') {
+            agent {
+                label 'windows-deployer'
+            }
             steps {
-                script {
-                    if (env.DEPLOY_MODE == 'eks') {
-                        sh "aws eks update-kubeconfig --name ${CLUSTER} --region ${AWS_REGION}"
-                    }
-                    sh """
-                        kubectl set image deployment/ui ui=${IMAGE_TAG} -n retail
-                        kubectl rollout status deployment/ui -n retail --timeout=180s
-                        kubectl get pods -n retail -l app.kubernetes.io/name=ui
-                    """
-                }
+                bat '''
+                    aws sts get-caller-identity
+                    aws eks update-kubeconfig --name %CLUSTER% --region %AWS_REGION%
+                    kubectl set image deployment/ui ui=%IMAGE_TAG% -n retail
+                    kubectl rollout status deployment/ui -n retail --timeout=180s
+                    kubectl get pods -n retail
+                '''
             }
         }
     }
