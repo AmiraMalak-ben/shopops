@@ -1,180 +1,464 @@
-![Banner](./docs/images/banner.png)
+# ShopOps – DevOps CI/CD and Monitoring on AWS
+
+![Project Banner](./docs/images/banner.png)
 
 <div align="center">
-  <div align="center">
 
-[![Stars](https://img.shields.io/github/stars/aws-containers/retail-store-sample-app)](Stars)
-![GitHub License](https://img.shields.io/github/license/aws-containers/retail-store-sample-app?color=green)
-![Dynamic JSON Badge](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Faws-containers%2Fretail-store-sample-app%2Frefs%2Fheads%2Fmain%2F.release-please-manifest.json&query=%24%5B%22.%22%5D&label=release)
-![GitHub Release Date](https://img.shields.io/github/release-date/aws-containers/retail-store-sample-app)
+# ShopOps
 
-  </div>
+**Cloud-Native Retail Application – DevOps Automation on AWS**
 
-  <strong>
-  <h2>AWS Containers Retail Sample</h2>
-  </strong>
+![AWS](https://img.shields.io/badge/AWS-Cloud-orange)
+![Terraform](https://img.shields.io/badge/IaC-Terraform-7B42BC)
+![Kubernetes](https://img.shields.io/badge/Orchestration-Kubernetes-326CE5)
+![Jenkins](https://img.shields.io/badge/CI%2FCD-Jenkins-D24939)
+![Monitoring](https://img.shields.io/badge/Monitoring-Prometheus%20%7C%20Grafana-E6522C)
+![License](https://img.shields.io/badge/Project-Educational-blue)
+
 </div>
 
-This is a sample application designed to illustrate various concepts related to containers on AWS. It presents a sample retail store application including a product catalog, shopping cart and checkout.
+## 1. Project Overview
 
-It provides:
+ShopOps is a DevOps project based on the AWS Retail Sample application. Its objective is to demonstrate how a cloud-native retail application can be deployed, automated, monitored, tested under load, and managed using modern DevOps tools and AWS services.
 
-- A demo store-front application with themes, pages to show container and application topology information, generative AI chat bot and utility functions for experimentation and demos.
-- An optional distributed component architecture using various languages and frameworks
-- A variety of different persistence backends for the various components like MariaDB (or MySQL), DynamoDB and Redis
-- The ability to run in different container orchestration technologies like Docker Compose, Kubernetes etc.
-- Pre-built container images for both x86-64 and ARM64 CPU architectures
-- All components instrumented for Prometheus metrics and OpenTelemetry OTLP tracing
-- Support for Istio on Kubernetes
-- Load generator which exercises all of the infrastructure
+The project implements an infrastructure on Amazon Web Services using Terraform, Amazon EKS for container orchestration, Jenkins for CI/CD automation, and Prometheus and Grafana for monitoring.
 
-See the [features documentation](./docs/features.md) for more information.
+It also integrates AWS services such as Amazon ECR, DynamoDB, Amazon CloudWatch, Amazon SNS, and AWS Lambda.
 
-**This project is intended for educational purposes only and not for production use**
+The main objectives are:
 
-![Screenshot](/docs/images/screenshot.png)
+- Automate cloud infrastructure provisioning using Terraform.
+- Deploy a containerized retail application on Amazon EKS.
+- Build a CI/CD pipeline with Jenkins.
+- Scan container images for vulnerabilities using Trivy.
+- Store and manage container images in Amazon ECR.
+- Monitor Kubernetes workloads and infrastructure.
+- Configure alerts and incident recording.
+- Test application scalability using Kubernetes Horizontal Pod Autoscaler (HPA).
+- Apply FinOps practices by removing unused AWS resources.
 
-## Application Architecture
+**This project is intended for educational purposes and is not designed for production use.**
 
-The application has been deliberately over-engineered to generate multiple de-coupled components. These components generally have different infrastructure dependencies, and may support multiple "backends" (example: Carts service supports MongoDB or DynamoDB).
+## 2. Application Architecture
 
-![Architecture](/docs/images/architecture.png)
+The application is based on the AWS Containers Retail Sample. It provides an online retail storefront with a product catalog, shopping cart, and checkout functionality.
 
-| Component                  | Language | Container Image                                                             | Helm Chart                                                                        | Description                             |
-| -------------------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
-| [UI](./src/ui/)            | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-ui)       | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-ui-chart)       | Store user interface                    |
-| [Catalog](./src/catalog/)  | Go       | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-catalog)  | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-catalog-chart)  | Product catalog API                     |
-| [Cart](./src/cart/)        | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-cart)     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-cart-chart)     | User shopping carts API                 |
-| [Orders](./src/orders)     | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-orders)   | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-orders-chart)   | User orders API                         |
-| [Checkout](./src/checkout) | Node     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-checkout) | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-checkout-chart) | API to orchestrate the checkout process |
+Its microservices architecture separates the application into independent components.
 
-## Quickstart
+| Component | Technology | Responsibility |
+|---|---|---|
+| UI | Java | Storefront user interface |
+| Catalog | Go | Product catalog API |
+| Cart | Java | Shopping cart API |
+| Orders | Java | Order management |
+| Checkout | Node.js | Checkout orchestration |
 
-The following sections provide quickstart instructions for various platforms.
+The application uses different persistence backends, including MariaDB, Redis, and DynamoDB.
 
-### Docker
+### Application Architecture
 
-This deployment method will run the application as a single container on your local machine using `docker`.
+![Application Architecture](./docs/images/architecture.png)
 
-Pre-requisites:
+### Storefront
 
-- Docker installed locally
+![Application Screenshot](./docs/images/screenshot.png)
 
-Run the container:
+## 3. DevOps Architecture
 
+The ShopOps infrastructure was designed around the following workflow:
+
+1. Developers push application changes to GitHub.
+2. Jenkins detects or executes the pipeline.
+3. The pipeline builds the application image.
+4. Trivy scans the image for vulnerabilities.
+5. The image is pushed to Amazon ECR.
+6. Jenkins updates the Kubernetes deployment.
+7. Amazon EKS runs the application containers.
+8. Prometheus collects metrics and evaluates alerting rules.
+9. Grafana displays monitoring dashboards.
+10. CloudWatch, SNS, and Lambda support infrastructure alerting and incident handling.
+
+### Main AWS Resources
+
+| AWS Service | Purpose |
+|---|---|
+| Amazon EKS | Kubernetes cluster |
+| Amazon EC2 | Jenkins server and worker infrastructure |
+| Amazon ECR | Container image repositories |
+| Amazon VPC | Network infrastructure |
+| Amazon DynamoDB | Shopping cart and incident data |
+| Amazon S3 | Terraform state and incident archive |
+| Amazon CloudWatch | Infrastructure metrics and alarms |
+| Amazon SNS | Alert notifications |
+| AWS Lambda | Incident processing |
+
+## 4. Technology Stack
+
+| Category | Tools |
+|---|---|
+| Cloud provider | AWS Academy Learner Lab |
+| Infrastructure as Code | Terraform |
+| Containerization | Docker |
+| Container orchestration | Kubernetes, Amazon EKS |
+| CI/CD | Jenkins |
+| Container registry | Amazon ECR |
+| Security scanning | Trivy |
+| Monitoring | Prometheus, Grafana |
+| Infrastructure monitoring | Amazon CloudWatch |
+| Alerting | Prometheus Alertmanager, Amazon SNS |
+| Serverless processing | AWS Lambda |
+| Database | DynamoDB, MariaDB, Redis |
+| Version control | Git, GitHub |
+| Operating environment | Windows, PowerShell |
+
+## 5. Repository Structure
+
+The main project structure is organized as follows:
+
+```text
+shopops/
+│
+├── docs/
+│   ├── images/
+│   ├── screenshots/
+│   └── grafana-dashboard.json
+│
+├── k8s/
+│   ├── monitoring-values.yaml
+│   └── crashloop-test.yaml
+│
+├── scripts/
+│   ├── deploy-k8s.sh
+│   ├── load-test.sh
+│   └── cleanup.sh
+│
+├── terraform/
+│   ├── backend.tf
+│   ├── main.tf
+│   ├── eks.tfvars
+│   ├── eks.tf
+│   └── ...
+│
+├── src/
+│   ├── ui/
+│   ├── catalog/
+│   ├── cart/
+│   ├── orders/
+│   └── checkout/
+│
+├── Jenkinsfile
+└── README.md
 ```
-docker run -it --rm -p 8888:8080 public.ecr.aws/aws-containers/retail-store-sample-ui:1.0.0
+
+## 6. Infrastructure Provisioning with Terraform
+
+Terraform was used to provision and manage the AWS infrastructure.
+
+The configuration was adapted to the AWS Academy Learner Lab account, including the backend configuration and the EKS deployment settings.
+
+The main deployment configuration included:
+
+- AWS region: `us-east-1`
+- EKS cluster: `eks-shopops`
+- Kubernetes version: `1.35`
+- Worker node group: `shopops-workers`
+- Desired worker nodes: 2
+- Minimum worker nodes: 1
+- Maximum worker nodes: 3
+- Worker instance type: `t3.medium`
+
+### Terraform deployment
+
+```powershell
+cd terraform
+
+terraform init
+
+terraform validate
+
+terraform plan -var-file="eks.tfvars"
+
+terraform apply -var-file="eks.tfvars"
 ```
 
-Open the frontend in a browser window:
+After deployment, Terraform provided outputs such as the cluster name, ECR repository URLs, and Jenkins server address.
 
-```
-http://localhost:8888
-```
+The Kubernetes configuration was then connected to the EKS cluster:
 
-To stop the container in `docker` use Ctrl+C.
+```powershell
+aws eks update-kubeconfig --name eks-shopops --region us-east-1
 
-### Docker Compose
-
-This deployment method will run the application on your local machine using `docker-compose`.
-
-Pre-requisites:
-
-- Docker installed locally
-
-Download the latest Docker Compose file and use `docker compose` to run the application containers:
-
-```
-wget https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/docker-compose.yaml
-
-DB_PASSWORD='<some password>' docker compose --file docker-compose.yaml up
+kubectl get nodes
 ```
 
-Open the frontend in a browser window:
+## 7. Application Deployment on Amazon EKS
 
-```
-http://localhost:8888
-```
+The retail application was deployed into the `retail` Kubernetes namespace.
 
-To stop the containers in `docker compose` use Ctrl+C. To delete all the containers and related resources run:
+The deployment script was used to install the application:
 
-```
-docker compose -f docker-compose.yaml down
+```powershell
+.\scripts\deploy-k8s.sh eks
 ```
 
-### Kubernetes
+The Kubernetes resources were checked using:
 
-This deployment method will run the application in an existing Kubernetes cluster.
+```powershell
+kubectl get pods -n retail
 
-Pre-requisites:
+kubectl get services -n retail
 
-- Kubernetes cluster
-- `kubectl` installed locally
-
-Use `kubectl` to run the application:
-
-```
-kubectl apply -f https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/kubernetes.yaml
-kubectl wait --for=condition=available deployments --all
+kubectl get deployments -n retail
 ```
 
-Get the URL for the frontend load balancer like so:
+The storefront was accessed through the external address of the UI LoadBalancer service.
 
+The application demonstration included:
+
+- Displaying the Secret Shop homepage.
+- Exploring the Mission Critical Gear section.
+- Adding a product to the shopping cart.
+- Checking the cart contents and subtotal.
+- Verifying the shopping cart backend.
+
+## 8. CI/CD Pipeline with Jenkins
+
+Jenkins was deployed on an EC2 instance and configured to automate the application delivery process.
+
+The Jenkins pipeline was organized into the following stages:
+
+1. Resolve Target Environment.
+2. Build application image.
+3. Scan image with Trivy.
+4. Push image to Amazon ECR.
+5. Update the Kubernetes deployment.
+6. Verify the rollout.
+
+The pipeline was defined in the repository's `Jenkinsfile`.
+
+The Jenkins job was named:
+
+```text
+shopops-ui-pipeline
 ```
-kubectl get svc ui
+
+The Jenkins dashboard was accessible through port `8080`.
+
+The successful pipeline execution was verified through the Jenkins interface, including a successful build status.
+
+The Kubernetes deployment was also checked with:
+
+```powershell
+kubectl rollout status deployment/ui -n retail
 ```
 
-To remove the application use `kubectl` again:
+## 9. Monitoring with Prometheus and Grafana
 
+Prometheus and Grafana were deployed using the `kube-prometheus-stack` Helm chart.
+
+Prometheus was responsible for collecting Kubernetes metrics and evaluating alerting rules, while Grafana provided dashboards for visualizing resource consumption.
+
+### Prometheus
+
+The monitoring configuration included two main alerting rules:
+
+- `ShopOpsPodCrashLooping`
+- `ShopOpsPodNotReady`
+
+These rules were designed to detect pods that repeatedly crash or fail to become ready.
+
+Prometheus was accessed locally using port forwarding:
+
+```powershell
+kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090
 ```
-kubectl delete -f https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/kubernetes.yaml
+
+### Grafana
+
+Grafana was used to visualize:
+
+- CPU usage.
+- Memory usage.
+- Kubernetes namespace resources.
+- Individual pod resource consumption.
+- Node-level metrics.
+
+The Grafana interface was accessed using:
+
+```powershell
+kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
 ```
 
-### Terraform
+The dashboards included Kubernetes Compute Resources and Node Exporter views.
 
-The following options are available to deploy the application using Terraform:
+## 10. Failure Simulation and Alerting
 
-| Name                                             | Description                                                                                                     |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| [Amazon EKS](./terraform/eks/default/)           | Deploys the application to Amazon EKS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [Amazon EKS (Minimal)](./terraform/eks/minimal/) | Deploys the application to Amazon EKS using in-cluster dependencies instead of RDS, DynamoDB etc.               |
-| [Amazon ECS](./terraform/ecs/default/)           | Deploys the application to Amazon ECS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [AWS App Runner](./terraform/apprunner/)         | Deploys the application to AWS App Runner using other AWS services for dependencies, such as RDS, DynamoDB etc. |
+A failure scenario was designed to test the monitoring system.
 
-## Security
+A test pod was launched in the retail namespace:
 
-See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
+```powershell
+kubectl run crashloop-test -n retail --image=busybox -- /bin/sh -c "exit 1"
+```
 
-## License
+The pod was expected to enter a crash loop, allowing Prometheus to evaluate the configured alerting rules.
 
-This project is licensed under the MIT-0 License.
+The alerts were then inspected in Prometheus.
 
-This package depends on and may incorporate or retrieve a number of third-party
-software packages (such as open source packages) at install-time or build-time
-or run-time ("External Dependencies"). The External Dependencies are subject to
-license terms that you must accept in order to use this package. If you do not
-accept all of the applicable license terms, you should not use this package. We
-recommend that you consult your company’s open source approval policy before
-proceeding.
+After the test, the temporary pod was removed:
 
-Provided below is a list of External Dependencies and the applicable license
-identification as indicated by the documentation associated with the External
-Dependencies as of Amazon's most recent review.
+```powershell
+kubectl delete pod crashloop-test -n retail
+```
 
-THIS INFORMATION IS PROVIDED FOR CONVENIENCE ONLY. AMAZON DOES NOT PROMISE THAT
-THE LIST OR THE APPLICABLE TERMS AND CONDITIONS ARE COMPLETE, ACCURATE, OR
-UP-TO-DATE, AND AMAZON WILL HAVE NO LIABILITY FOR ANY INACCURACIES. YOU SHOULD
-CONSULT THE DOWNLOAD SITES FOR THE EXTERNAL DEPENDENCIES FOR THE MOST COMPLETE
-AND UP-TO-DATE LICENSING INFORMATION.
+## 11. CloudWatch, SNS, Lambda and Incident Management
 
-YOUR USE OF THE EXTERNAL DEPENDENCIES IS AT YOUR SOLE RISK. IN NO EVENT WILL
-AMAZON BE LIABLE FOR ANY DAMAGES, INCLUDING WITHOUT LIMITATION ANY DIRECT,
-INDIRECT, CONSEQUENTIAL, SPECIAL, INCIDENTAL, OR PUNITIVE DAMAGES (INCLUDING
-FOR ANY LOSS OF GOODWILL, BUSINESS INTERRUPTION, LOST PROFITS OR DATA, OR
-COMPUTER FAILURE OR MALFUNCTION) ARISING FROM OR RELATING TO THE EXTERNAL
-DEPENDENCIES, HOWEVER CAUSED AND REGARDLESS OF THE THEORY OF LIABILITY, EVEN
-IF AMAZON HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. THESE LIMITATIONS
-AND DISCLAIMERS APPLY EXCEPT TO THE EXTENT PROHIBITED BY APPLICABLE LAW.
+AWS monitoring services were integrated to complement Kubernetes monitoring.
 
-MariaDB Community License - [LICENSE](https://mariadb.com/kb/en/mariadb-licenses/)
-MySQL Community Edition - [LICENSE](https://github.com/mysql/mysql-server/blob/8.0/LICENSE)
+### CloudWatch
+
+CloudWatch was used to observe infrastructure metrics and configure alarms.
+
+One of the configured alarms was:
+
+```text
+shopops-worker-high-cpu
+```
+
+### SNS and Lambda
+
+Amazon SNS was configured to distribute alarm notifications.
+
+An AWS Lambda function named `shopops-incident-handler` was used to process incident events.
+
+### DynamoDB
+
+Incident information was stored in the DynamoDB table:
+
+```text
+shopops-incidents
+```
+
+The shopping cart data was stored separately in:
+
+```text
+shopops-carts
+```
+
+The incident records could be inspected using:
+
+```powershell
+aws dynamodb scan --table-name shopops-incidents --region us-east-1
+```
+
+## 12. Load Testing and Autoscaling
+
+The project included a load-testing script designed to generate traffic against the application and observe Kubernetes autoscaling behavior.
+
+The test was launched using:
+
+```powershell
+.\scripts\load-test.sh http://<ELB_UI> 90
+```
+
+The Horizontal Pod Autoscaler (HPA) monitored CPU utilization and adjusted the number of application replicas according to the configured target.
+
+The configuration used:
+
+- Minimum replicas: 2
+- Maximum replicas: 5
+- CPU utilization target: 50%
+
+The autoscaler could be monitored with:
+
+```powershell
+kubectl get hpa -n retail --watch
+```
+
+Deployment history and rollback were also part of the project:
+
+```powershell
+kubectl rollout history deployment/ui -n retail
+
+kubectl rollout undo deployment/ui -n retail
+```
+
+## 13. Cleanup and FinOps
+
+Resource cleanup was an important part of the project because the infrastructure was deployed using AWS Academy Learner Lab credits.
+
+The cleanup process included:
+
+- Removing Kubernetes LoadBalancer services.
+- Removing the retail application.
+- Uninstalling the monitoring stack.
+- Deleting persistent volume claims.
+- Destroying Terraform-managed AWS infrastructure.
+
+The Terraform cleanup command was:
+
+```powershell
+terraform destroy -var-file="eks.tfvars" -auto-approve
+```
+
+The completed cleanup reported:
+
+```text
+Destroy complete! Resources: 0 added, 0 changed, 30 destroyed.
+```
+
+The EKS cluster was subsequently checked to confirm that it no longer existed.
+
+The remaining AWS resources, such as the Terraform state bucket, were kept until the final verification to preserve the infrastructure state.
+
+## 14. Project Results
+
+The project brought together infrastructure provisioning, application deployment, CI/CD automation, monitoring, alerting, and resource management.
+
+| Area | Implementation |
+|---|---|
+| Infrastructure | Terraform-managed AWS resources |
+| Container orchestration | Amazon EKS |
+| Application delivery | Kubernetes |
+| CI/CD | Jenkins pipeline |
+| Image security | Trivy |
+| Image storage | Amazon ECR |
+| Monitoring | Prometheus and Grafana |
+| Infrastructure alarms | CloudWatch |
+| Incident processing | SNS and Lambda |
+| Incident storage | DynamoDB |
+| Scalability | Kubernetes HPA |
+| Resource management | Terraform destroy |
+
+## 15. Screenshots and Demonstration
+
+Project evidence and screenshots are stored in the `docs/screenshots/` directory.
+
+The demonstration video covers the main project stages:
+
+1. Infrastructure deployment.
+2. Retail application functionality.
+3. Jenkins CI/CD pipeline.
+4. Prometheus and Grafana monitoring.
+5. Failure simulation and alerting.
+6. AWS CloudWatch and incident management.
+7. Load testing and autoscaling.
+8. Infrastructure cleanup.
+
+## 16. Original Project and License
+
+This project is based on the [AWS Containers Retail Sample Application](https://github.com/aws-containers/retail-store-sample-app).
+
+The original application provides the retail microservices, storefront, and containerized application components used as the foundation of ShopOps.
+
+The ShopOps infrastructure, automation, monitoring, and deployment configuration were adapted for this educational DevOps project.
+
+The original application is distributed under the MIT-0 License. Refer to the original repository for its license and third-party dependency notices.
+
+---
+
+**Project:** ShopOps  
+**Cloud Platform:** AWS Academy Learner Lab  
+**Region:** `us-east-1`  
+**Kubernetes Cluster:** `eks-shopops`  
+**Repository:** [AmiraMalak-ben/shopops](https://github.com/AmiraMalak-ben/shopops)

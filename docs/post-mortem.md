@@ -1,36 +1,143 @@
-# ShopOps — Blameless Post-Mortem Report
+# ShopOps -- Blameless Post-Mortem
 
-**Date:** December 6, 2026  
-**Authors:** Anes Abdelmalek, Nazim Lebiad, Anis Guergouris  
-**Environment:** ShopOps AWS Sandbox (`us-east-1`, Account `092942940327`)  
-**Severity:** SEV-2 (CI/CD Pipeline Stall & Observability Startup Degradation during Deployment Validation)
+**Project:** ShopOps -- DevOps CI/CD and Monitoring on AWS\
+**Environment:** AWS Academy Learner Lab, `us-east-1`\
+**Cluster:** `eks-shopops`\
+**Date:** December 2026\
+**Status:** Infrastructure cleanup completed; some platform limitations
+remained.
 
----
+## 1. Summary
 
-## 1. Executive Summary
-During initial deployment and end-to-end validation of the **ShopOps** e-commerce platform, three infrastructure bottlenecks were encountered and resolved: (1) Jenkins builds stalled and failed Trivy Java vulnerability scanning due to `/tmp` being backed by a 955 MiB `tmpfs` RAM disk on `t3.small`, (2) Grafana experienced `SQLITE_BUSY` startup timeouts under an overly restrictive `256Mi` memory limit, and (3) a simulated `CrashLoopBackOff` pod (`crashloop-test`) plus high worker CPU event validated automated alerting across Prometheus, CloudWatch, SNS, Lambda, DynamoDB, and S3. **Zero customer-facing downtime** occurred on the live Retail Store storefront (`shopops-ui-elb`).
+The ShopOps project aimed to deploy a containerized retail application
+on Amazon EKS and demonstrate infrastructure automation, CI/CD,
+monitoring, alerting, and autoscaling. Terraform was used to provision
+AWS resources, Jenkins to automate the application pipeline, and
+Prometheus/Grafana to observe Kubernetes workloads.
 
-## 2. Incident Timeline (UTC)
-| Time (UTC) | Event |
-| :--- | :--- |
-| **18:19** | Jenkins Build `#1` triggered manually; stalled in `Waiting for next available executor` because built-in node defaulted to `0` executors and Jenkins `TemporarySpaceMonitor` marked the node offline (`950 MiB < 1.00 GiB` free on `/tmp` `tmpfs`). |
-| **18:23** | Grafana Pod (`monitoring-grafana`) restarted once after hitting `SQLITE_BUSY` / liveness probe failure during dashboard Bleve indexing under a `256Mi` memory limit. |
-| **18:27** | **Mitigation 1 & 2:** Patched Grafana deployment memory limit to `512Mi` (`256Mi` request) -> Pod reached `3/3 Running`. Remounted `/tmp` to `2.0G` and configured `JAVA_OPTS="-Djava.io.tmpdir=/var/lib/jenkins/tmp"` on the 30 GB EBS volume. |
-| **18:31** | **Controlled Chaos & Serverless Test:** Deployed `crashloop-test` in `retail` and triggered CloudWatch Alarm `shopops-worker-high-cpu` (`> 75%`). `ShopOpsPodCrashLooping` fired in Prometheus within 30s; SNS invoked `shopops-incident-handler` Lambda, persisting incident `5f7e67a8-02a0-4287-89a0-874bd1b6aea8` to DynamoDB and S3 in `< 2s`. |
-| **18:33** | Jenkins Build `#2` (triggered via GitHub Webhook) built `retail-ui:2` cleanly but failed during `trivy image` (`no space left on device` unpacking 965 MiB `trivy-java-db` into `/tmp`). |
-| **18:34** | **Mitigation 3:** Updated `Jenkinsfile` to run Trivy with `TMPDIR=/var/lib/jenkins/tmp --cache-dir /var/lib/jenkins/.cache/trivy`. Pushed commit `18e17d3`. |
-| **18:38** | GitHub Webhook triggered Build `#3` (`174s`), passing Docker build, Trivy scan, registry push, and rolling out `retail-ui:3` across 5 HPA replicas (`Finished: SUCCESS`). |
+The project successfully provisioned the main AWS infrastructure and a
+Jenkins server. The Jenkins job `shopops-ui-pipeline` was created and a
+successful build was observed. However, the deployment and validation
+process was affected by restrictions in the AWS Academy Learner Lab and
+by Kubernetes monitoring-storage issues. The infrastructure was
+ultimately removed with Terraform, which reported **30 resources
+destroyed**.
 
-## 3. Root Cause Analysis
-1. **Ephemeral `tmpfs` Sizing on Amazon Linux 2023 (`t3.small`):** AL2023 mounts `/tmp` as `tmpfs` at 50% of RAM (~955 MiB on 2 GB `t3.small`). Both Jenkins' 1 GB disk threshold and Trivy's 965 MiB Java vulnerability DB exceeded that `tmpfs` budget.
-2. **Insufficient Memory Headroom for Grafana 13:** Initial `kube-prometheus-stack` values (`128Mi` request / `256Mi` limit) starved Grafana's concurrent dashboard provisioning and Bleve search indexing.
-3. **IAM & Sandbox Guardrails:** AWS Sandbox `VocLabPolicy2` enforces `gp2`/`standard` EBS volumes (`<= 35 GB`), `amazon`-owned AMIs, and denies `eks:CreateCluster`/`ecr:CreateRepository` on `voclabs` — requiring our dual-mode Terraform architecture (`sandbox` vs `eks`) and IMDS `http_put_response_hop_limit = 2` so Kubernetes Pods can assume `LabRole`.
+## 2. What happened?
 
-## 4. Action Items & Preventive Controls
-| Action Item | Owner | Status |
-| :--- | :--- | :--- |
-| Configure 2 GB `/tmp` `tmpfs` + `/var/lib/jenkins/tmp` in `jenkins_userdata.sh.tftpl` | Anes Abdelmalek | **Completed** (`1423cfb`) |
-| Persist Trivy DB cache & temp files on EBS (`--cache-dir /var/lib/jenkins/.cache/trivy`) | Nazim Lebiad | **Completed** (`18e17d3`) |
-| Set Grafana resources to `256Mi` request / `512Mi` limit in `k8s/monitoring-values.yaml` | Anis Guergouris | **Completed** (`1423cfb`) |
-| Enforce `http_put_response_hop_limit = 2` on all EC2 instances for Pod DynamoDB IMDS access | ShopOps Team | **Completed** (`54fc7de`) |
-| Execute `scripts/cleanup.sh` before closing AWS Lab sessions to prevent credit overrun | ShopOps Team | **Mandatory SOP** |
+During the EKS deployment, the worker nodes did not initially join the
+cluster as expected. Investigation showed that the Bottlerocket
+worker-node startup process was affected by an explicit AWS
+Organizations service control policy (SCP) denial for the
+`ec2:DescribeInstances` action when using the Learner Lab role. This was
+an environment-level permission restriction rather than an
+application-code failure.
+
+The Jenkins server was provisioned and the `shopops-ui-pipeline` job was
+available. A successful build was observed, demonstrating that the CI/CD
+job could execute.
+
+During the monitoring work, the Prometheus/Grafana stack was installed,
+but a later Helm upgrade/reinstallation left new monitoring pods in a
+`Pending` state. The Grafana persistent volume claim and pod scheduling
+therefore required further investigation before all monitoring checks
+could be considered complete.
+
+## 3. Impact
+
+-   EKS worker-node readiness was delayed by the Learner Lab permission
+    restriction.
+-   Some Kubernetes deployment and monitoring validation steps could not
+    be completed consistently.
+-   Monitoring storage and pod scheduling required additional
+    troubleshooting.
+-   The limited duration and credits of the Learner Lab increased the
+    importance of prioritizing diagnosis and cleanup.
+
+No individual is responsible for these outcomes. They resulted from the
+interaction between the project configuration, managed-service
+requirements, and restrictions of the educational AWS environment.
+
+## 4. Root causes and contributing factors
+
+  -----------------------------------------------------------------------
+  Area                                Cause or contributing factor
+  ----------------------------------- -----------------------------------
+  EKS worker nodes                    The Learner Lab SCP explicitly
+                                      denied `ec2:DescribeInstances`,
+                                      which affected worker-node startup.
+
+  Monitoring                          New monitoring pods remained
+                                      `Pending` after a Helm
+                                      upgrade/reinstallation; PVC binding
+                                      and scheduling needed further
+                                      diagnosis.
+
+  Lab environment                     Temporary credentials, restricted
+                                      IAM permissions, limited session
+                                      time, and budget constraints
+                                      reduced troubleshooting
+                                      flexibility.
+
+  Validation                          Some end-to-end checks depended on
+                                      a healthy and stable EKS
+                                      worker-node pool.
+  -----------------------------------------------------------------------
+
+## 5. Response and recovery
+
+The team inspected the EKS access configuration and worker-node status,
+reviewed the monitoring pods and persistent volume claims, and verified
+the Jenkins pipeline. To avoid unnecessary AWS charges after the
+practical work, the cleanup procedure was carried out. Terraform
+completed the destruction of the 30 resources tracked in its state, and
+the EKS cluster was checked afterward.
+
+The Terraform state bucket was intentionally kept during cleanup so that
+the state remained available for verification. Resources created outside
+Terraform, including the state bucket and any separately created
+incident archive, require their own final verification.
+
+## 6. Lessons learned and preventive actions
+
+1.  **Validate permissions before provisioning.** Check the Learner Lab
+    role and required EC2/EKS actions before creating the cluster.
+    Confirm whether the lab permits the selected EKS node AMI and
+    bootstrap operations.
+2.  **Test a small deployment first.** Verify that worker nodes become
+    `Ready` before installing the application and monitoring stack.
+3.  **Validate storage early.** Check StorageClasses, PVC status, pod
+    scheduling events, and available node capacity before relying on
+    persistent monitoring components.
+4.  **Use staged validation.** Keep separate evidence for infrastructure
+    creation, application health, CI/CD, monitoring, alerting, and load
+    testing. Do not report a test as successful without its
+    corresponding output or screenshot.
+5.  **Protect the project budget.** Monitor resource usage during the
+    lab, keep a cleanup checklist, and destroy billable resources when
+    testing is complete.
+6.  **Preserve recovery information.** Back up Terraform state securely
+    and retain deployment outputs, logs, and screenshots without
+    exposing credentials or tokens.
+
+## 7. Follow-up actions
+
+-   For a future run, confirm the Learner Lab permissions and node
+    bootstrap compatibility before `terraform apply`.
+-   Resolve the monitoring PVC and scheduling issue, then verify
+    Prometheus alerts and Grafana dashboards.
+-   Re-run and capture the application, failure-simulation, and
+    load-testing scenarios only when the EKS cluster is healthy.
+-   Verify that no project EC2 instances, load balancers, EBS volumes,
+    NAT gateways, or unused Elastic IPs remain.
+-   Keep the Terraform state bucket until all verification and evidence
+    collection are complete; remove it only when it is no longer needed.
+
+------------------------------------------------------------------------
+
+**Conclusion:** The project provided practical experience with
+Terraform, Amazon EKS, Jenkins, container security, Kubernetes
+monitoring, and AWS FinOps. The main operational lesson was to validate
+the permissions and constraints of the target cloud environment before
+provisioning dependent services. This blameless review focuses on
+improving the process and making a future deployment more predictable.
