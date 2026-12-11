@@ -174,7 +174,8 @@ resource "aws_eks_node_group" "workers" {
   node_group_name = "${var.project_name}-workers"
   node_role_arn   = data.aws_iam_role.lab_role.arn
   subnet_ids      = aws_subnet.public[*].id
-  instance_types  = ["t3.medium"]
+  ami_type       = "BOTTLEROCKET_x86_64"
+  instance_types = ["t3.medium"]
 
   launch_template {
     id      = aws_launch_template.eks_nodes[0].id
@@ -202,22 +203,102 @@ resource "aws_eks_addon" "ebs_csi" {
 
 # LabRole is also the node role, so Access Entries cannot grant ClusterAdmin on it.
 # aws-auth ConfigMap mapping is required for Jenkins/kubectl using LabInstanceProfile.
+
 resource "null_resource" "eks_aws_auth" {
   count = var.deployment_mode == "eks" ? 1 : 0
 
   triggers = {
-    cluster   = aws_eks_cluster.shopops[0].name
-    role_arn  = data.aws_iam_role.lab_role.arn
-    region    = var.aws_region
+    cluster        = aws_eks_cluster.shopops[0].name
+    role_arn       = data.aws_iam_role.lab_role.arn
+    region         = var.aws_region
+    script_version = "windows-powershell-v1"
   }
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
-    command     = "${path.module}/../scripts/grant-eks-admin.sh '${aws_eks_cluster.shopops[0].name}' '${var.aws_region}' '${data.aws_iam_role.lab_role.arn}'"
+    interpreter = ["PowerShell", "-NoProfile", "-Command"]
+
+    command = <<-EOT
+      $ErrorActionPreference = "Stop"
+
+      $cluster = "${aws_eks_cluster.shopops[0].name}"
+      $region = "${var.aws_region}"
+      $roleArn = "${data.aws_iam_role.lab_role.arn}"
+
+      # Remove IAM role path if present
+      if ($roleArn.Contains("/role/")) {
+        $prefix = $roleArn.Substring(0, $roleArn.IndexOf("/role/") + 6)
+        $roleName = ($roleArn.Substring($roleArn.IndexOf("/role/") + 6) -split '/')[-1]
+        $roleArn = $prefix + $roleName
+      }
+
+      # Configure kubectl
+      aws eks update-kubeconfig --name $cluster --region $region
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Read or create aws-auth ConfigMap
+      $raw = kubectl -n kube-system get configmap aws-auth -o json 2>$null
+
+      if ($LASTEXITCODE -eq 0) {
+        $cm = $raw | ConvertFrom-Json
+      } else {
+        $cm = [pscustomobject]@{
+          apiVersion = "v1"
+          kind = "ConfigMap"
+          metadata = [pscustomobject]@{
+            name = "aws-auth"
+            namespace = "kube-system"
+          }
+          data = [pscustomobject]@{}
+        }
+      }
+
+      if ($null -eq $cm.data) {
+        $cm | Add-Member -NotePropertyName data -NotePropertyValue ([pscustomobject]@{})
+      }
+
+      $mapRoles = $cm.data.mapRoles
+      if ($null -eq $mapRoles) { $mapRoles = "" }
+
+      if ($mapRoles -notmatch "shopops-admin") {
+        $snippet = @"
+      - rolearn: $roleArn
+        username: shopops-admin
+        groups:
+          - system:masters
+      "@
+
+        $mapRoles = $mapRoles.TrimEnd() + "`n" + $snippet
+        $cm.data | Add-Member -NotePropertyName mapRoles -NotePropertyValue $mapRoles -Force
+
+        $manifest = Join-Path $env:TEMP "shopops-aws-auth.json"
+        $json = $cm | ConvertTo-Json -Depth 20
+        [System.IO.File]::WriteAllText($manifest, $json)
+
+        kubectl apply -f $manifest
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        Remove-Item $manifest -Force
+      }
+
+      # Create cluster-admin binding
+      $binding = Join-Path $env:TEMP "shopops-clusterrolebinding.yaml"
+
+      kubectl create clusterrolebinding shopops-labrole-admin --clusterrole=cluster-admin --user=shopops-admin --dry-run=client -o yaml | Out-File -FilePath $binding -Encoding ascii
+
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      kubectl apply -f $binding
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      Remove-Item $binding -Force
+
+      Write-Output "LabRole mapped to Kubernetes cluster-admin on $cluster"
+    EOT
   }
 
   depends_on = [aws_eks_node_group.workers]
 }
+
 
 # -----------------------------------------------------------------------------
 # 2B. Sandbox Mode Resources (k3s 2-Node Kubernetes on EC2 + ELB + DynamoDB Lambda)

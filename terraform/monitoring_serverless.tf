@@ -1,3 +1,4 @@
+
 # terraform/monitoring_serverless.tf — S3 Archive + SNS + Python Lambda + CloudWatch Alarm
 
 locals {
@@ -5,24 +6,39 @@ locals {
 }
 
 # Managed via AWS CLI provisioner to avoid VocLabPolicy1 explicit deny on s3:GetBucketObjectLockConfiguration
+
 resource "null_resource" "incidents_bucket" {
   triggers = {
-    bucket_name = local.incidents_bucket_name
-    region      = var.aws_region
+    bucket_name    = local.incidents_bucket_name
+    region         = var.aws_region
+    script_version = "windows-powershell-v1"
   }
 
   provisioner "local-exec" {
+    interpreter = ["PowerShell", "-NoProfile", "-Command"]
+
     command = <<-EOT
-      aws s3api head-bucket --bucket ${self.triggers.bucket_name} 2>/dev/null || \
-        aws s3api create-bucket --bucket ${self.triggers.bucket_name} --region ${self.triggers.region}
-      aws s3api put-public-access-block --bucket ${self.triggers.bucket_name} \
-        --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+      $bucket = "${self.triggers.bucket_name}"
+      aws s3api head-bucket --bucket $bucket 2>$null
+
+      if ($LASTEXITCODE -ne 0) {
+        aws s3api create-bucket --bucket $bucket --region ${self.triggers.region}
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      }
+
+      aws s3api put-public-access-block --bucket $bucket --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     EOT
   }
 
   provisioner "local-exec" {
-    when    = destroy
-    command = "aws s3 rb s3://${self.triggers.bucket_name} --force || true"
+    when        = destroy
+    interpreter = ["PowerShell", "-NoProfile", "-Command"]
+
+    command = <<-EOT
+      aws s3 rb "s3://${self.triggers.bucket_name}" --force
+      if ($LASTEXITCODE -ne 0) { Write-Warning "Bucket cleanup encountered an error." }
+    EOT
   }
 }
 
@@ -32,6 +48,7 @@ resource "aws_sns_topic" "alerts" {
 
 resource "aws_sns_topic_policy" "alerts" {
   arn = aws_sns_topic.alerts.arn
+
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -105,41 +122,40 @@ resource "aws_sns_topic_subscription" "incident_lambda" {
   endpoint  = aws_lambda_function.incident_handler.arn
 }
 
-# Étape 1 FinOps — budget d'alerte 10 $ (Learner Lab). Sandbox denies budgets:ModifyBudget.
+# Étape 1 FinOps — budget d'alerte 10 $ (Learner Lab).
+# Learner Lab may deny budgets:ModifyBudget.
+
 resource "null_resource" "cost_budget" {
   count = var.deployment_mode == "eks" ? 1 : 0
 
   triggers = {
-    account_id = data.aws_caller_identity.current.account_id
-    region     = var.aws_region
+    account_id     = data.aws_caller_identity.current.account_id
+    region         = var.aws_region
+    script_version = "windows-powershell-v1"
   }
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
-    command     = <<-EOT
-      set -euo pipefail
-      ACCOUNT="${data.aws_caller_identity.current.account_id}"
-      if aws budgets describe-budget --account-id "$ACCOUNT" --budget-name shopops-monthly-10usd >/dev/null 2>&1; then
-        echo "Budget shopops-monthly-10usd already exists"
+    interpreter = ["PowerShell", "-NoProfile", "-Command"]
+
+    command = <<-EOT
+      $account = "${data.aws_caller_identity.current.account_id}"
+
+      aws budgets describe-budget --account-id $account --budget-name shopops-monthly-10usd 2>$null
+
+      if ($LASTEXITCODE -eq 0) {
+        Write-Output "Budget already exists."
         exit 0
-      fi
-      aws budgets create-budget --account-id "$ACCOUNT" --budget '{
-        "BudgetName": "shopops-monthly-10usd",
-        "BudgetLimit": {"Amount": "10", "Unit": "USD"},
-        "TimeUnit": "MONTHLY",
-        "BudgetType": "COST"
-      }' --notifications-with-subscribers '[{
-        "Notification": {
-          "NotificationType": "ACTUAL",
-          "ComparisonOperator": "GREATER_THAN",
-          "Threshold": 80,
-          "ThresholdType": "PERCENTAGE"
-        },
-        "Subscribers": [{
-          "SubscriptionType": "SNS",
-          "Address": "${aws_sns_topic.alerts.arn}"
-        }]
-      }' || echo "WARN: AWS Budget not created (often denied in Academy Sandbox)."
+      }
+
+      $budget = '{"BudgetName":"shopops-monthly-10usd","BudgetLimit":{"Amount":"10","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}'
+
+      $notifications = '[{"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80,"ThresholdType":"PERCENTAGE"},"Subscribers":[{"SubscriptionType":"SNS","Address":"${aws_sns_topic.alerts.arn}"}]}]'
+
+      aws budgets create-budget --account-id $account --budget $budget --notifications-with-subscribers $notifications
+
+      if ($LASTEXITCODE -ne 0) {
+        Write-Warning "AWS Budget not created. Learner Lab may deny this operation."
+      }
     EOT
   }
 
@@ -160,7 +176,7 @@ resource "aws_cloudwatch_metric_alarm" "high_cpu" {
 
   dimensions = var.deployment_mode == "sandbox" ? {
     InstanceId = aws_instance.k3s_worker[0].id
-  } : {
+    } : {
     AutoScalingGroupName = aws_eks_node_group.workers[0].resources[0].autoscaling_groups[0].name
   }
 

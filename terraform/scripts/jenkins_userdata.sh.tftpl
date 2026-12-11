@@ -73,7 +73,7 @@ if (instance.getItem(jobName) == null) {
     try {
         job.addProperty(new GithubProjectProperty("${github_repo_url}"))
     } catch (Throwable ignored) {
-        println "GithubProjectProperty not available yet: ${ignored.message}"
+        println "GithubProjectProperty not available yet: \$${ignored}"
     }
     job.addTrigger(new GitHubPushTrigger())
     job.save()
